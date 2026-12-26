@@ -1,6 +1,18 @@
 import NIOConcurrencyHelpers
 import Vapor
 import JWT
+import FlorShopDTOs
+
+private func mapJWTError(
+    _ error: JWTError,
+    expired: ServerAuthErrorCode,
+    invalid: ServerAuthErrorCode
+) -> ServerAuthErrorCode {
+    if error.errorType == .claimVerificationFailure, error.failedClaim is ExpirationClaim {
+        return expired
+    }
+    return invalid
+}
 
 extension Request.JWT {
     public var florshop: FlorShopAuth {
@@ -12,44 +24,68 @@ extension Request.JWT {
 
         public func verify() async throws -> InternalServiceTokenPayload {
             guard let token = _jwt._request.headers.bearerAuthorization?.token else {
-                throw Abort(.unauthorized)
+                throw ServerAuthErrorCode.internalServiceTokenMissing
             }
             return try await verify(token)
         }
 
         public func verify(_ token: String) async throws -> InternalServiceTokenPayload {
             let keys = try await _jwt._request.application.jwt.florshop.keys(on: _jwt._request)
-            let payload = try await keys.verify(token, as: InternalServiceTokenPayload.self)
-            try payload.verifyClaims(_jwt._request)
-            return payload
+            do {
+                let payload = try await keys.verify(token, as: InternalServiceTokenPayload.self)
+                try payload.verifyClaims(_jwt._request)
+                return payload
+            } catch let error as JWTError {
+                throw mapJWTError(
+                    error,
+                    expired: .internalServiceTokenExpired,
+                    invalid: .internalServiceTokenInvalid
+                )
+            }
         }
 
         public func verifyBaseToken() async throws -> BaseTokenPayload {
             guard let token = _jwt._request.headers.first(name: "X-User-BaseToken") else {
-                throw Abort(.unauthorized, reason: "Missing Base Token")
+                throw ServerAuthErrorCode.baseTokenMissing
             }
             return try await verifyBaseToken(token)
         }
 
         public func verifyBaseToken(_ token: String) async throws -> BaseTokenPayload {
             let keys = try await _jwt._request.application.jwt.florshop.keys(on: _jwt._request)
-            let payload = try await keys.verify(token, as: BaseTokenPayload.self)
-            try payload.verifyClaims(_jwt._request)
-            return payload
+            do {
+                let payload = try await keys.verify(token, as: BaseTokenPayload.self)
+                try payload.verifyClaims(_jwt._request)
+                return payload
+            } catch let error as JWTError {
+                throw mapJWTError(
+                    error,
+                    expired: .baseTokenExpired,
+                    invalid: .baseTokenInvalid
+                )
+            }
         }
 
         public func verifyScopedToken() async throws -> ScopedTokenPayload {
             guard let token = _jwt._request.headers.first(name: "X-User-ScopedToken") else {
-                throw Abort(.unauthorized, reason: "Missing Scoped Token")
+                throw ServerAuthErrorCode.scopedTokenMissing
             }
             return try await verifyScopedToken(token)
         }
 
         public func verifyScopedToken(_ token: String) async throws -> ScopedTokenPayload {
             let keys = try await _jwt._request.application.jwt.florshop.keys(on: _jwt._request)
-            let payload = try await keys.verify(token, as: ScopedTokenPayload.self)
-            try payload.verifyClaims(_jwt._request)
-            return payload
+            do {
+                let payload = try await keys.verify(token, as: ScopedTokenPayload.self)
+                try payload.verifyClaims(_jwt._request)
+                return payload
+            } catch let error as JWTError {
+                throw mapJWTError(
+                    error,
+                    expired: .scopedTokenExpired,
+                    invalid: .scopedTokenInvalid
+                )
+            }
         }
     }
 }
@@ -133,13 +169,14 @@ extension InternalServiceTokenPayload {
     func verifyClaims(_ req: Request) throws {
         try exp.verifyNotExpired()
 
-        guard let issEnv = Environment.get("FLORSHOP_JWT_ISSUER"),
-              iss.value == issEnv else {
-            throw Abort(.unauthorized)
+        guard let issEnv = Environment.get("FLORSHOP_JWT_ISSUER") else {
+            throw Abort(.internalServerError, reason: "FLORSHOP_JWT_ISSUER not configured")
         }
-
+        guard iss.value == issEnv else {
+            throw ServerAuthErrorCode.internalServiceTokenInvalid
+        }
         guard aud.value.contains("internal-service") else {
-            throw Abort(.unauthorized)
+            throw ServerAuthErrorCode.internalServiceTokenInvalid
         }
     }
 }

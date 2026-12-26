@@ -74,7 +74,7 @@ public struct AuthorizationContextMiddleware: AsyncMiddleware {
     @Sendable
     public func respond(to request: Request, chainingTo next: any AsyncResponder) async throws -> Response {
         guard let payload = request.scopedTokenPayload else {
-            throw Abort(.unauthorized, reason: "No se encontró el scoped token validado")
+            throw ServerAuthErrorCode.scopedTokenMissing
         }
 
         if request.authorizationContext == nil {

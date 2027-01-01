@@ -16,7 +16,7 @@ let package = Package(
     dependencies: [
         .package(url: "https://github.com/vapor/vapor.git", from: "4.115.0"),
         .package(url: "https://github.com/vapor/jwt.git", exact: "5.1.2"),
-        .package(path: "../florshop-dtos")
+        .package(url: "https://github.com/AngelFox24/florshop-dtos.git", exact: "1.0.35")
     ],
     targets: [
         .target(
